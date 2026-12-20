@@ -1,0 +1,143 @@
+name: post-screenshot-diff
+
+# Reusable workflow that builds 3-panel Before / After / Diff composite PNGs
+# for changed snapshots (and uploads added snapshots) to Cloudflare R2 under
+# unguessable content-addressed keys (`<repo>/pr-<n>/<sha256[:32]>.png`), then
+# embeds them in a single auto-updated PR comment (`<!-- screenshot-diff -->`).
+# Degrades gracefully to a pixel-diff summary table + native GitHub Files
+# Changed links when R2 is unconfigured or unreachable.
+#
+# Security: callers must gate invocation on same-repo PRs
+# (`github.event.pull_request.head.repo.full_name == github.repository`). This
+# workflow checks out the caller's PR commit strictly as data and executes
+# `post_screenshot_diff.py` from `mikelward/ci-screenshots@main`.
+
+on:
+  workflow_call:
+    inputs:
+      snapshot-dir:
+        description: Repo-relative directory containing committed PNG snapshots (e.g. apps/android/app/snapshots/).
+        required: true
+        type: string
+      head-sha:
+        description: 40-character hex commit SHA of the PR head to inspect as data.
+        required: true
+        type: string
+      base-ref:
+        description: Pull request base branch name (normally github.event.pull_request.base.ref).
+        required: true
+        type: string
+      pr-number:
+        description: Pull request number (normally github.event.pull_request.number).
+        required: true
+        type: string
+      r2-account-id:
+        description: Cloudflare account ID (optional; falls back to secrets/vars CLOUDFLARE_ACCOUNT_ID or SCREENSHOT_DIFF_R2_ACCOUNT_ID).
+        required: false
+        type: string
+        default: ""
+      r2-bucket:
+        description: Cloudflare R2 bucket name (optional; falls back to vars.SCREENSHOT_DIFF_R2_BUCKET, then ci-screenshots).
+        required: false
+        type: string
+        default: ""
+      r2-public-url:
+        description: Public HTTPS base URL for the R2 bucket (optional; falls back to vars.SCREENSHOT_DIFF_R2_PUBLIC_URL).
+        required: false
+        type: string
+        default: ""
+      environment:
+        description: Optional GitHub deployment environment holding the R2 variables and secret.
+        required: false
+        type: string
+        default: ""
+    secrets:
+      r2-token:
+        description: Cloudflare API token with R2 object write access (optional; falls back to secrets.SCREENSHOT_DIFF_R2_TOKEN).
+        required: false
+      r2-account-id:
+        description: Optional secret fallback when the Cloudflare account ID is stored as a secret.
+        required: false
+
+permissions: {}
+
+jobs:
+  post-screenshot-diff:
+    name: post-screenshot-diff
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Validate inputs
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          SNAPSHOT_DIR: ${{ inputs.snapshot-dir }}
+          BASE_REF: ${{ inputs.base-ref }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_SHA" in
+            *[!0-9a-fA-F]*|"")
+              echo "::error::head-sha must be a 40-character hex commit SHA"
+              exit 1
+              ;;
+          esac
+          if [ "${#HEAD_SHA}" -ne 40 ]; then
+            echo "::error::head-sha must be a 40-character hex commit SHA"
+            exit 1
+          fi
+          case "$PR_NUMBER" in
+            *[!0-9]*|"")
+              echo "::error::pr-number must be digits"
+              exit 1
+              ;;
+          esac
+          if [ -z "$BASE_REF" ]; then
+            echo "::error::base-ref must not be empty"
+            exit 1
+          fi
+          if [ -z "$SNAPSHOT_DIR" ]; then
+            echo "::error::snapshot-dir must not be empty"
+            exit 1
+          fi
+          case "$SNAPSHOT_DIR" in
+            /*|*\\*|..|../*|*/..|*/../*)
+              echo "::error::snapshot-dir must be a relative POSIX path inside the repository"
+              exit 1
+              ;;
+          esac
+      - name: Check out caller repository as data
+        uses: actions/checkout@v5
+        with:
+          # `git merge-base HEAD origin/<base-ref>` needs full history and the base ref.
+          fetch-depth: 0
+          ref: ${{ inputs.head-sha }}
+          persist-credentials: false
+      - name: Check out publisher from ci-screenshots
+        uses: actions/checkout@v5
+        with:
+          repository: mikelward/ci-screenshots
+          ref: main
+          path: .ci-screenshots
+          sparse-checkout: post_screenshot_diff.py
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python3 -m pip install --quiet --no-cache-dir pillow==11.1.0
+      - name: Post screenshot diffs as a PR comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          GITHUB_BASE_REF: ${{ inputs.base-ref }}
+          SCREENSHOT_DIFF_DIR: ${{ inputs.snapshot-dir }}
+          SCREENSHOT_DIFF_R2_ACCOUNT_ID: ${{ inputs.r2-account-id || secrets.r2-account-id || secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID || vars.SCREENSHOT_DIFF_R2_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          SCREENSHOT_DIFF_R2_TOKEN: ${{ secrets.r2-token || secrets.SCREENSHOT_DIFF_R2_TOKEN }}
+          SCREENSHOT_DIFF_R2_BUCKET: ${{ inputs.r2-bucket || vars.SCREENSHOT_DIFF_R2_BUCKET || 'ci-screenshots' }}
+          SCREENSHOT_DIFF_R2_PUBLIC_URL: ${{ inputs.r2-public-url || vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
+        run: python3 .ci-screenshots/post_screenshot_diff.py

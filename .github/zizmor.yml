@@ -1,0 +1,14 @@
+# Policy for zizmor; the workflow beside this file runs it.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "mikelward/codex-review": ref-pin
+        "mikelward/codex-review/.github/workflows/check-consumer.yml": ref-pin
+        "mikelward/lanes": ref-pin
+        "actions/*": ref-pin
+        "*": hash-pin
+  dangerous-triggers:
+    ignore:
+      - codex-review.yml
+      - codex-review-check.yml
