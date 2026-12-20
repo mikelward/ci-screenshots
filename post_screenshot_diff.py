@@ -195,7 +195,7 @@ def list_snapshot_changes(repo: Path, base_sha: str, snapshot_dir: str) -> list[
         if not line:
             continue
         parts = line.split("\t", 1)
-        if len(parts) == 2 and parts[0] in ("A", "M") and parts[1].lower().endswith(".png"):
+        if len(parts) == 2 and parts[0] in ("A", "M", "D") and parts[1].lower().endswith(".png"):
             entries.append((parts[0], parts[1]))
     return entries
 
@@ -254,7 +254,7 @@ def format_comment(
     for index, (status, path) in enumerate(entries, start=1):
         if index > MAX_EMBED:
             lines.append("")
-            lines.append(f"_…truncated: {len(entries)} added/changed screenshots (showing first {MAX_EMBED})._")
+            lines.append(f"_…truncated: {len(entries)} changed screenshots (showing first {MAX_EMBED})._")
             break
         name = Path(path).name
         anchor = hashlib.sha256(path.encode("utf-8")).hexdigest()
@@ -271,6 +271,17 @@ def format_comment(
             else:
                 reason = uploads_aborted_reason or "preview upload failed"
                 lines.extend(["", f"**Added — {diff_link}** _({reason})_"])
+        elif status == "D":
+            if uploader is None:
+                lines.append(f"| {diff_link} | Removed | — |")
+                continue
+            before_bytes = read_before(path)
+            url = try_upload("removed", name, object_key(repo_slug, pr_number, before_bytes), before_bytes)
+            if url is not None:
+                lines.extend(["", f"**Removed — {diff_link}**", "", f'<img src="{url}" width="320">'])
+            else:
+                reason = uploads_aborted_reason or "preview upload failed"
+                lines.extend(["", f"**Removed — {diff_link}** _({reason})_"])
         else:
             summary = build_diff_composite(read_before(path), read_after(path))
             px_label = f"{summary.changed_pixels:,} px"
@@ -337,7 +348,7 @@ def main() -> int:
 
     existing = _find_existing_comments(repo_slug, pr_number)
     if not entries:
-        print("No added or changed screenshots vs merge-base.")
+        print("No screenshot changes vs merge-base.")
         if existing is None:
             print("::warning::Could not list PR comments to clear a stale screenshot-diff comment.")
             return 0

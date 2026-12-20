@@ -52,15 +52,16 @@ cost within the R2 free tier.
 
 ## Publisher contract (`post_screenshot_diff.py`)
 
-- Compares `git merge-base HEAD origin/<base-ref>` against `HEAD` for added (`A`) and
-  modified (`M`) `.png` files under `SCREENSHOT_DIFF_DIR` (`--no-renames`).
-- If no snapshots were added or modified, deletes any existing PR comment starting with
-  `<!-- screenshot-diff -->` and exits 0.
+- Compares `git merge-base HEAD origin/<base-ref>` against `HEAD` for added (`A`),
+  modified (`M`), and removed (`D`) `.png` files under `SCREENSHOT_DIFF_DIR` (`--no-renames`).
+- If no snapshots were added, modified, or removed, deletes any existing PR comment
+  starting with `<!-- screenshot-diff -->` and exits 0.
 - For each modified snapshot (up to 20 per comment), generates a 3-panel
   **Before | After | Diff** PNG (differing pixels highlighted in `#ff0000`, each panel
   scaled to at most 360 px wide with 8 px `#202020` gaps) and records the exact changed
   pixel count at full resolution.
-- Uploads added PNGs and modified composites via the Cloudflare REST API
+- Uploads added PNGs (after-image), removed PNGs (before-image from merge-base), and
+  modified composites via the Cloudflare REST API
   (`PUT https://api.cloudflare.com/client/v4/accounts/{account_id}/r2/buckets/{bucket}/objects/{key}`)
   using `Authorization: Bearer <token>`, `Cache-Control: public, max-age=604800, immutable`
   (7 days), and `User-Agent: ci-screenshots/1`.
