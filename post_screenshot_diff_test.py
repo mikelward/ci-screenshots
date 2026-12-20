@@ -56,6 +56,7 @@ class PostScreenshotDiffTest(unittest.TestCase):
         before = _png(40, 40, (240, 240, 240))
         after = _png(40, 40, (240, 240, 240), patch=(0, 0, 5, 4, (10, 10, 10)))
         added = _png(40, 40, (200, 220, 240))
+        removed = _png(40, 40, (240, 200, 200))
         uploaded: list[tuple[str, int]] = []
 
         def fake_upload(key: str, data: bytes) -> str:
@@ -69,15 +70,18 @@ class PostScreenshotDiffTest(unittest.TestCase):
             entries=[
                 ("M", "apps/android/app/snapshots/home.png"),
                 ("A", "apps/android/app/snapshots/new.png"),
+                ("D", "apps/android/app/snapshots/old.png"),
             ],
-            read_before=lambda _: before,
+            read_before=lambda p: removed if p.endswith("old.png") else before,
             read_after=lambda p: after if p.endswith("home.png") else added,
             uploader=fake_upload,
         )
 
         self.assertTrue(body.startswith(mod.MARKER))
-        self.assertEqual(len(uploaded), 2)
+        self.assertEqual(len(uploaded), 3)
         self.assertIn("20 px changed — Before | After | Diff", body)
+        self.assertIn("**Added — [`new.png`]", body)
+        self.assertIn("**Removed — [`old.png`]", body)
         self.assertIn('<img src="https://example.r2.dev/app/pr-42/', body)
         self.assertNotIn("/raw/", body)
 
@@ -89,7 +93,10 @@ class PostScreenshotDiffTest(unittest.TestCase):
             repo_slug="example/app",
             pr_number="42",
             head_sha="abcdef1234567890",
-            entries=[("M", "apps/android/app/snapshots/home.png")],
+            entries=[
+                ("M", "apps/android/app/snapshots/home.png"),
+                ("D", "apps/android/app/snapshots/old.png"),
+            ],
             read_before=lambda _: before,
             read_after=lambda _: after,
             uploader=None,
@@ -97,6 +104,8 @@ class PostScreenshotDiffTest(unittest.TestCase):
 
         self.assertIn("| [`home.png`]", body)
         self.assertIn("12 px", body)
+        self.assertIn("| [`old.png`](https://github.com/example/app/pull/42/files#diff-", body)
+        self.assertIn("| Removed | — |", body)
         self.assertNotIn("<img ", body)
 
     def test_format_comment_degrades_gracefully_on_upload_error(self) -> None:
@@ -210,7 +219,7 @@ class PostScreenshotDiffTest(unittest.TestCase):
         assert cfg is not None
         self.assertEqual(cfg.public_url, "https://example.r2.dev")
 
-    def test_list_snapshot_changes_only_includes_added_and_modified_pngs_under_dir(self) -> None:
+    def test_list_snapshot_changes_includes_added_modified_and_removed_pngs_under_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             env = {
@@ -243,6 +252,7 @@ class PostScreenshotDiffTest(unittest.TestCase):
                 [
                     ("A", "app/snapshots/added.png"),
                     ("M", "app/snapshots/keep.png"),
+                    ("D", "app/snapshots/remove.png"),
                 ],
             )
 
