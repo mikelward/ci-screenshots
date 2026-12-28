@@ -29,18 +29,35 @@ class WorkflowContractTest(unittest.TestCase):
         inputs = wcall["inputs"]
         for req in ("snapshot-dir", "head-sha", "base-ref", "pr-number"):
             self.assertTrue(inputs[req]["required"], f"{req} must be required")
-        for opt in ("r2-account-id", "r2-bucket", "r2-public-url", "environment"):
+        for opt in ("r2-account-id", "r2-bucket", "r2-public-url"):
             self.assertFalse(inputs[opt]["required"], f"{opt} must be optional")
             self.assertEqual(inputs[opt]["default"], "", f"{opt} default must stay empty so vars fallback works")
 
         job = wf["jobs"]["post-screenshot-diff"]
         self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "write"})
         self.assertEqual(job["environment"], "${{ inputs.environment }}")
+        # An inheriting caller names nothing, so the default is what makes
+        # the secrets kept in that environment reach the job.
+        self.assertFalse(inputs["environment"]["required"])
+        self.assertEqual(inputs["environment"]["default"], "ci-screenshots")
 
         steps = job["steps"]
         publish_step = steps[-1]
         self.assertTrue(publish_step["continue-on-error"])
         self.assertIn("ci-screenshots", publish_step["env"]["SCREENSHOT_DIFF_R2_BUCKET"])
+        for name, sources in {
+            "SCREENSHOT_DIFF_R2_TOKEN": ["secrets.r2-token", "secrets.SCREENSHOT_DIFF_R2_TOKEN"],
+            "SCREENSHOT_DIFF_R2_ACCOUNT_ID": ["inputs.r2-account-id", "secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID"],
+            "SCREENSHOT_DIFF_R2_PUBLIC_URL": [
+                "inputs.r2-public-url",
+                "secrets.SCREENSHOT_DIFF_R2_PUBLIC_URL",
+                "vars.SCREENSHOT_DIFF_R2_PUBLIC_URL",
+            ],
+        }.items():
+            expression = publish_step["env"][name]
+            positions = [expression.find(source) for source in sources]
+            self.assertNotIn(-1, positions, f"{name} must read {sources}")
+            self.assertEqual(positions, sorted(positions), f"{name} must prefer {sources} in order")
         self.assertEqual(publish_step["run"], "python3 .ci-screenshots/post_screenshot_diff.py")
 
     def test_readme_yaml_blocks_parse(self) -> None:

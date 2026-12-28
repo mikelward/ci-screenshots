@@ -25,8 +25,8 @@ cost within the R2 free tier.
 | `pr-number` | yes | — | Pull request number (`github.event.pull_request.number`, digits only). |
 | `r2-account-id` | no | `""` | Cloudflare account ID (falls back to `secrets.r2-account-id`, `SCREENSHOT_DIFF_R2_ACCOUNT_ID`, or `CLOUDFLARE_ACCOUNT_ID`). |
 | `r2-bucket` | no | `""` | R2 bucket name (falls back to `vars.SCREENSHOT_DIFF_R2_BUCKET`, then `ci-screenshots`). |
-| `r2-public-url` | no | `""` | Public HTTPS base URL for the R2 bucket (falls back to `vars.SCREENSHOT_DIFF_R2_PUBLIC_URL`). |
-| `environment` | no | `""` | Optional GitHub deployment environment holding the R2 settings/secret. |
+| `r2-public-url` | no | `""` | Public HTTPS base URL for the R2 bucket (falls back to `secrets.SCREENSHOT_DIFF_R2_PUBLIC_URL`, then `vars.SCREENSHOT_DIFF_R2_PUBLIC_URL`). |
+| `environment` | no | `ci-screenshots` | GitHub deployment environment the job declares, where the R2 settings are kept as secrets. |
 
 ### Secrets
 
@@ -35,8 +35,16 @@ cost within the R2 free tier.
 | `r2-token` | no | Cloudflare API token with R2 object write access (falls back to `secrets.SCREENSHOT_DIFF_R2_TOKEN`). |
 | `r2-account-id` | no | Optional secret fallback when the Cloudflare account ID is stored as a secret. |
 
+A caller passing `secrets: inherit` supplies all three R2 settings from the `ci-screenshots`
+environment instead: `SCREENSHOT_DIFF_R2_TOKEN`, `SCREENSHOT_DIFF_R2_ACCOUNT_ID` and
+`SCREENSHOT_DIFF_R2_PUBLIC_URL`. Only the token is sensitive; the other two are secrets so
+that one mechanism (`repo setup` in `mikelward/repo`) places and checks all three. Settings
+named by the caller, and repository-level ones, keep working.
+
 ### Security boundary
 
+- An environment secret reaches only the job that declares the environment, so the R2 token
+  never reaches a caller's other jobs, such as a dependency batch that runs what it resolved.
 - Callers must gate invocation on same-repo pull requests
   (`github.event.pull_request.head.repo.full_name == github.repository`) so fork PRs never
   access the R2 upload token or `pull-requests: write`.

@@ -42,15 +42,20 @@ on:
         type: string
         default: ""
       r2-public-url:
-        description: Public HTTPS base URL for the R2 bucket (optional; falls back to vars.SCREENSHOT_DIFF_R2_PUBLIC_URL).
+        description: Public HTTPS base URL for the R2 bucket (optional; falls back to secrets.SCREENSHOT_DIFF_R2_PUBLIC_URL, then the variable of that name).
         required: false
         type: string
         default: ""
       environment:
-        description: Optional GitHub deployment environment holding the R2 variables and secret.
+        description: >-
+          The deployment environment this job declares, so that R2 settings kept
+          as environment secrets there reach this job and no other, given a
+          caller passing `secrets: inherit`. Created on first use if it does not
+          exist; keep it free of protection rules, or every comment waits for
+          approval.
         required: false
         type: string
-        default: ""
+        default: ci-screenshots
     secrets:
       r2-token:
         description: Cloudflare API token with R2 object write access (optional; falls back to secrets.SCREENSHOT_DIFF_R2_TOKEN).
@@ -139,5 +144,5 @@ jobs:
           SCREENSHOT_DIFF_R2_ACCOUNT_ID: ${{ inputs.r2-account-id || secrets.r2-account-id || secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID || vars.SCREENSHOT_DIFF_R2_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           SCREENSHOT_DIFF_R2_TOKEN: ${{ secrets.r2-token || secrets.SCREENSHOT_DIFF_R2_TOKEN }}
           SCREENSHOT_DIFF_R2_BUCKET: ${{ inputs.r2-bucket || vars.SCREENSHOT_DIFF_R2_BUCKET || 'ci-screenshots' }}
-          SCREENSHOT_DIFF_R2_PUBLIC_URL: ${{ inputs.r2-public-url || vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
+          SCREENSHOT_DIFF_R2_PUBLIC_URL: ${{ inputs.r2-public-url || secrets.SCREENSHOT_DIFF_R2_PUBLIC_URL || vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
         run: python3 .ci-screenshots/post_screenshot_diff.py
