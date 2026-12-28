@@ -22,12 +22,9 @@ same-repo pull requests so forks never reach the R2 token or `pull-requests: wri
       head-sha: ${{ github.event.pull_request.head.sha }}
       base-ref: ${{ github.event.pull_request.base.ref }}
       pr-number: ${{ github.event.pull_request.number }}
-      r2-account-id: ${{ vars.SCREENSHOT_DIFF_R2_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      r2-bucket: ${{ vars.SCREENSHOT_DIFF_R2_BUCKET }}
-      r2-public-url: ${{ vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
-    secrets:
-      r2-token: ${{ secrets.SCREENSHOT_DIFF_R2_TOKEN }}
-      r2-account-id: ${{ secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+    # The R2 settings live in the `ci-screenshots` environment, which only the
+    # called workflow's own job declares; `inherit` is how they reach it.
+    secrets: inherit # zizmor: ignore[secrets-inherit]
 ```
 
 If your workflow already runs `mikelward/ci-commit-artifact` (`sync-screenshots`), use
@@ -64,16 +61,24 @@ REST API with `Authorization: Bearer …`):
   (or a User API Token at https://dash.cloudflare.com/profile/api-tokens with
   **Account → Workers R2 Storage → Edit**).
 
-Then set the repository-level Actions variables and secret on each consumer repository:
+Then store the three settings as secrets in each consumer repository's `ci-screenshots`
+environment. `repo setup` (`mikelward/repo`) does this for every repository that calls this
+workflow. By hand:
 
 ```sh
-gh variable set CLOUDFLARE_ACCOUNT_ID -R OWNER/REPO
-gh variable set SCREENSHOT_DIFF_R2_PUBLIC_URL -R OWNER/REPO
-gh secret set SCREENSHOT_DIFF_R2_TOKEN -R OWNER/REPO
+gh api --method PUT repos/OWNER/REPO/environments/ci-screenshots
+gh secret set SCREENSHOT_DIFF_R2_TOKEN -R OWNER/REPO --env ci-screenshots
+gh secret set SCREENSHOT_DIFF_R2_ACCOUNT_ID -R OWNER/REPO --env ci-screenshots
+gh secret set SCREENSHOT_DIFF_R2_PUBLIC_URL -R OWNER/REPO --env ci-screenshots
 ```
 
-`SCREENSHOT_DIFF_R2_BUCKET` defaults to `ci-screenshots` and only needs to be set if you
-use a different bucket name.
+Keep the environment free of protection rules, or every comment waits for approval.
+
+A repository that names its settings in `with:` and `secrets:`, from repository-level
+variables and secrets, keeps working.
+
+The `SCREENSHOT_DIFF_R2_BUCKET` variable defaults to `ci-screenshots` and only needs to be
+set if you use a different bucket name.
 
 ## Impact
 
