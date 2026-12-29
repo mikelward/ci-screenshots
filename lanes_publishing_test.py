@@ -9,7 +9,8 @@ import unittest
 import yaml
 
 WORKFLOW = pathlib.Path(__file__).resolve().parent / ".github" / "workflows" / "ci.yml"
-JOBS = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+WORKFLOW_YAML = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+JOBS = WORKFLOW_YAML["jobs"]
 
 
 class LanesPublishingTest(unittest.TestCase):
@@ -32,8 +33,20 @@ class LanesPublishingTest(unittest.TestCase):
         for step in checkouts:
             self.assertIn("format('refs/pull/{0}/merge'", step["with"]["ref"])
 
-    def test_the_required_lanes_job_is_never_skipped(self):
-        self.assertEqual(JOBS["lanes"]["if"], "always()")
+    def test_finalize_publishes_a_verdict_however_the_jobs_it_reports_on_ended(self):
+        finalize = JOBS["finalize"]
+        self.assertTrue(finalize["if"].startswith("${{ !cancelled() && "))
+        self.assertEqual(set(finalize["needs"]), set(JOBS) - {"finalize"})
+        gate = finalize["steps"][-1]["with"]
+        self.assertEqual(gate["mode"], "gate")
+        for name in set(JOBS) - {"init", "classify", "finalize"}:
+            self.assertIn(f"{name}=${{{{ needs.{name}.result }}}}", gate["results"])
+
+    def test_a_pull_request_starts_one_run_from_mains_copy(self):
+        # YAML reads the bare key `on` as true.
+        triggers = WORKFLOW_YAML[True]
+        self.assertIn("pull_request_target", triggers)
+        self.assertNotIn("pull_request", triggers)
 
 
 if __name__ == "__main__":
